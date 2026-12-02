@@ -19,6 +19,12 @@ interface MCPInitResponse {
   };
 }
 
+const SESSION_NOT_FOUND = {
+  jsonrpc: '2.0',
+  id: null,
+  error: { code: -32001, message: 'Session not found' }
+};
+
 describe('Streamable HTTP Handler Integration Tests', () => {
   let mockRedis: MockRedisClient;
   let mockReq: Partial<Request>;
@@ -346,7 +352,52 @@ describe('Streamable HTTP Handler Integration Tests', () => {
       }
     });
 
-    it('should return 401 for DELETE request with wrong user', async () => {
+    it.each(['POST', 'GET', 'DELETE'])('should return 404 for %s request after the session is terminated', async (method) => {
+      mockReq.body = {
+        jsonrpc: '2.0',
+        id: 'init-1',
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' }
+        }
+      };
+      mockReq.auth = {
+        clientId: 'test-client-123',
+        token: 'test-token',
+        scopes: ['mcp'],
+        extra: { userId: 'test-user-123' }
+      } as AuthInfo;
+
+      await handleStreamableHTTP(mockReq as Request, mockRes as Response);
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      const sessionId = getSessionIdFromTest();
+      expect(sessionId).toBeDefined();
+
+      await triggerResponseCleanup();
+      // Same path as the inactivity timeout and DELETE
+      await shutdownSession(sessionId!);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      jest.clearAllMocks();
+
+      mockReq.method = method;
+      mockReq.headers = {
+        ...mockReq.headers,
+        'mcp-session-id': sessionId
+      };
+      mockReq.body = method === 'POST'
+        ? { jsonrpc: '2.0', id: 'req-1', method: 'tools/list', params: {} }
+        : {};
+
+      await handleStreamableHTTP(mockReq as Request, mockRes as Response);
+
+      expect(mockRes.status).toHaveBeenCalledWith(404);
+      expect(mockRes.json).toHaveBeenCalledWith(SESSION_NOT_FOUND);
+    });
+
+    it('should return 404 for DELETE request with wrong user', async () => {
       // First, create a session as user1
       const initRequest: JSONRPCMessage = {
         jsonrpc: '2.0',
@@ -426,8 +477,9 @@ describe('Streamable HTTP Handler Integration Tests', () => {
 
       await handleStreamableHTTP(mockReq as Request, mockRes as Response);
 
-      // Should return 401 for unauthorized access to another user's session
-      expect(mockRes.status).toHaveBeenCalledWith(401);
+      // Another user's session is reported as not found
+      expect(mockRes.status).toHaveBeenCalledWith(404);
+      expect(mockRes.json).toHaveBeenCalledWith(SESSION_NOT_FOUND);
 
       // shutdown the session
       if (sessionId) {
@@ -537,8 +589,9 @@ describe('Streamable HTTP Handler Integration Tests', () => {
 
       await handleStreamableHTTP(mockReq as Request, mockRes as Response);
 
-      // Should return 401 for unauthorized access to another user's session
-      expect(mockRes.status).toHaveBeenCalledWith(401);
+      // Another user's session is reported as not found
+      expect(mockRes.status).toHaveBeenCalledWith(404);
+      expect(mockRes.json).toHaveBeenCalledWith(SESSION_NOT_FOUND);
       
       // Clean up the MCP server by sending DELETE request
       if (actualSessionId) {
