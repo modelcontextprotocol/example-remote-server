@@ -75,6 +75,7 @@ When an MCP server starts handling a session, it subscribes to the channel. When
 - **Ownership persistence**: Survives across requests and server restarts
 - **Token-based validation**: User ID extracted from validated OAuth token
 - **Access control**: All operations (GET, POST, DELETE) validate ownership
+- **Uniform 404**: On `/mcp`, terminated, unknown and other users' sessions all get the same HTTP 404 response, which tells the client to start a new session
 
 ## Implementation
 

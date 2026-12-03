@@ -78,7 +78,7 @@ export async function handleStreamableHTTP(req: Request, res: Response) {
 
     const isGetRequest = req.method === 'GET';
 
-    // incorrect session for the authed user, return 401
+    // terminated, unknown or another user's session: 404 tells the client to re-initialize
     if (sessionId) {
       if (!(await isSessionOwnedBy(sessionId, userId))) {
         logger.warning('Session ownership mismatch', {
@@ -86,12 +86,12 @@ export async function handleStreamableHTTP(req: Request, res: Response) {
           userId,
           requestMethod: req.method
         });
-        res.status(401).json({
+        res.status(404).json({
           "jsonrpc": "2.0",
           "id": null,
           "error": {
             "code": -32001,
-            "message": "Session not found or access denied"
+            "message": "Session not found"
           }
         });
         return;
